@@ -1,3 +1,8 @@
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+
 namespace MCPForUnity.Editor.Constants
 {
     /// <summary>
@@ -6,25 +11,52 @@ namespace MCPForUnity.Editor.Constants
     /// </summary>
     internal static class EditorPrefKeys
     {
-        internal const string UseHttpTransport = "MCPForUnity.UseHttpTransport";
-        internal const string HttpTransportScope = "MCPForUnity.HttpTransportScope"; // "local" | "remote"
-        internal const string LastLocalHttpServerPid = "MCPForUnity.LocalHttpServer.LastPid";
-        internal const string LastLocalHttpServerPort = "MCPForUnity.LocalHttpServer.LastPort";
-        internal const string LastLocalHttpServerStartedUtc = "MCPForUnity.LocalHttpServer.LastStartedUtc";
-        internal const string LastLocalHttpServerPidArgsHash = "MCPForUnity.LocalHttpServer.LastPidArgsHash";
-        internal const string LastLocalHttpServerPidFilePath = "MCPForUnity.LocalHttpServer.LastPidFilePath";
-        internal const string LastLocalHttpServerInstanceToken = "MCPForUnity.LocalHttpServer.LastInstanceToken";
+        // EditorPrefs are machine-wide, shared by every Unity project. Connection settings
+        // (transport, HTTP URL/port, socket port, launched-server tracking) are suffixed with a
+        // hash of the project root, so two projects running side by side keep their own values.
+        // Directory.GetCurrentDirectory() is the project root in the editor and, unlike
+        // Application.dataPath, is safe to read from any thread during static init.
+        private static readonly string ProjectSuffix = ComputeProjectSuffix();
+
+        private static string PerProject(string key) => key + "." + ProjectSuffix;
+
+        private static string ComputeProjectSuffix()
+        {
+            try
+            {
+                string root = Path.GetFullPath(Directory.GetCurrentDirectory())
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Replace(Path.DirectorySeparatorChar, '/')
+                    .ToLowerInvariant();
+                using SHA1 sha1 = SHA1.Create();
+                byte[] hash = sha1.ComputeHash(Encoding.UTF8.GetBytes(root));
+                return BitConverter.ToString(hash, 0, 8).Replace("-", string.Empty).ToLowerInvariant();
+            }
+            catch
+            {
+                return "default";
+            }
+        }
+
+        internal static readonly string UseHttpTransport = PerProject("MCPForUnity.UseHttpTransport");
+        internal static readonly string HttpTransportScope = PerProject("MCPForUnity.HttpTransportScope"); // "local" | "remote"
+        internal static readonly string LastLocalHttpServerPid = PerProject("MCPForUnity.LocalHttpServer.LastPid");
+        internal static readonly string LastLocalHttpServerPort = PerProject("MCPForUnity.LocalHttpServer.LastPort");
+        internal static readonly string LastLocalHttpServerStartedUtc = PerProject("MCPForUnity.LocalHttpServer.LastStartedUtc");
+        internal static readonly string LastLocalHttpServerPidArgsHash = PerProject("MCPForUnity.LocalHttpServer.LastPidArgsHash");
+        internal static readonly string LastLocalHttpServerPidFilePath = PerProject("MCPForUnity.LocalHttpServer.LastPidFilePath");
+        internal static readonly string LastLocalHttpServerInstanceToken = PerProject("MCPForUnity.LocalHttpServer.LastInstanceToken");
         internal const string DebugLogs = "MCPForUnity.DebugLogs";
         internal const string ValidationLevel = "MCPForUnity.ValidationLevel";
-        internal const string UnitySocketPort = "MCPForUnity.UnitySocketPort";
+        internal static readonly string UnitySocketPort = PerProject("MCPForUnity.UnitySocketPort");
         internal const string ResumeStdioAfterReload = "MCPForUnity.ResumeStdioAfterReload";
 
         internal const string UvxPathOverride = "MCPForUnity.UvxPath";
         internal const string ClaudeCliPathOverride = "MCPForUnity.ClaudeCliPath";
         internal const string ClientProjectDirOverride = "MCPForUnity.ClientProjectDir";
 
-        internal const string HttpBaseUrl = "MCPForUnity.HttpUrl";
-        internal const string HttpRemoteBaseUrl = "MCPForUnity.HttpRemoteUrl";
+        internal static readonly string HttpBaseUrl = PerProject("MCPForUnity.HttpUrl");
+        internal static readonly string HttpRemoteBaseUrl = PerProject("MCPForUnity.HttpRemoteUrl");
         internal const string SessionId = "MCPForUnity.SessionId";
         internal const string WebSocketUrlOverride = "MCPForUnity.WebSocketUrl";
         internal const string GitUrlOverride = "MCPForUnity.GitUrlOverride";

@@ -17,8 +17,8 @@ namespace MCPForUnity.Editor.Helpers
     /// </summary>
     public static class HttpEndpointUtility
     {
-        private const string LocalPrefKey = EditorPrefKeys.HttpBaseUrl;
-        private const string RemotePrefKey = EditorPrefKeys.HttpRemoteBaseUrl;
+        private static readonly string LocalPrefKey = EditorPrefKeys.HttpBaseUrl;
+        private static readonly string RemotePrefKey = EditorPrefKeys.HttpRemoteBaseUrl;
         private const string DefaultLocalBaseUrl = "http://127.0.0.1:8080";
         private const string DefaultRemoteBaseUrl = "";
 

@@ -15,8 +15,8 @@ namespace MCPForUnityTests.Editor.Helpers
 {
     public class WriteToConfigTests : TransportPreferenceTestBase
     {
-        private const string UseHttpTransportPrefKey = EditorPrefKeys.UseHttpTransport;
-        private const string HttpUrlPrefKey = EditorPrefKeys.HttpBaseUrl;
+        private static readonly string UseHttpTransportPrefKey = EditorPrefKeys.UseHttpTransport;
+        private static readonly string HttpUrlPrefKey = EditorPrefKeys.HttpBaseUrl;
 
         private string _tempRoot;
         private string _fakeUvPath;
