@@ -19,7 +19,7 @@ namespace MCPForUnityTests.Editor.Helpers
     // while guarding that Cline keeps "streamableHttp" and generic clients keep plain "http".
     public class ClientConfigFormatTests : TransportPreferenceTestBase
     {
-        private static readonly string UseHttpTransportPrefKey = EditorPrefKeys.UseHttpTransport;
+        private const string UseHttpTransportPrefKey = EditorPrefKeys.UseHttpTransport;
 
         private bool _hadHttpTransport;
         private bool _originalHttpTransport;
