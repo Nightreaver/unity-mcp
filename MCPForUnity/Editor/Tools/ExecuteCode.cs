@@ -264,9 +264,27 @@ namespace MCPForUnity.Editor.Tools
 
             string[] codeDomPaths = usedCompiler == "codedom" ? FilterAssemblyPathsForCodeDom(assemblyPaths) : null;
 
-            CompileOutcome outcome = offloadCompile
-                ? await Task.Run(() => CompileBlocking(wrappedSource, usedCompiler, assemblyPaths, codeDomPaths))
-                : CompileBlocking(wrappedSource, usedCompiler, assemblyPaths, codeDomPaths);
+            CompileOutcome outcome;
+            if (offloadCompile)
+            {
+                // Hold domain reloads until the pool thread is done: a reload that starts mid-compile
+                // (e.g. scripts recompiling right after leaving Play Mode) deadlocks the editor, with
+                // mono_domain_try_unload waiting on a CodeDom thread stuck in Process.Close.
+                // ponytail: a compile that never returns now delays reloads instead of hanging the unload.
+                UnityEditor.EditorApplication.LockReloadAssemblies();
+                try
+                {
+                    outcome = await Task.Run(() => CompileBlocking(wrappedSource, usedCompiler, assemblyPaths, codeDomPaths));
+                }
+                finally
+                {
+                    UnityEditor.EditorApplication.UnlockReloadAssemblies();
+                }
+            }
+            else
+            {
+                outcome = CompileBlocking(wrappedSource, usedCompiler, assemblyPaths, codeDomPaths);
+            }
 
             if (outcome.Image == null)
                 return new ErrorResponse("Compilation failed", new { errors = OffsetErrors(outcome.Errors), compiler = usedCompiler });
