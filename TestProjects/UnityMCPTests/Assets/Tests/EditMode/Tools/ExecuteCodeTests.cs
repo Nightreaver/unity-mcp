@@ -589,8 +589,11 @@ namespace MCPForUnityTests.Editor.Tools
         // ──────────────────── Off-main-thread compile ────────────────────
 
         [Test]
-        public void HandleCommand_ColdCompile_CompilesOffThreadAndInvokesOnCaller()
+        public void HandleCommand_ColdRoslynCompile_CompilesOffThreadAndInvokesOnCaller()
         {
+            if (!RoslynCompiler.IsAvailable)
+                Assert.Ignore("Roslyn (Microsoft.CodeAnalysis) is not installed in this project.");
+
             // A queueing context stands in for Unity's: the continuation after the pooled
             // compile is posted here and pumped on this (the test's main) thread.
             var previous = SynchronizationContext.Current;
@@ -605,7 +608,8 @@ namespace MCPForUnityTests.Editor.Tools
                 Task<object> task = ExecuteCode.HandleCommand(new JObject
                 {
                     ["action"] = "execute",
-                    ["code"] = code
+                    ["code"] = code,
+                    ["compiler"] = "roslyn"
                 });
 
                 var deadline = DateTime.UtcNow.AddMinutes(5);
@@ -622,6 +626,33 @@ namespace MCPForUnityTests.Editor.Tools
                     "The compile ran on the calling (main) thread.");
                 Assert.AreEqual(callerThread, result["data"]["result"].Value<int>(),
                     "The snippet must be invoked back on the calling (main) thread.");
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        }
+
+        [Test]
+        public void HandleCommand_CodeDomWithContext_CompilesOnCallingThread()
+        {
+            // CodeDom runs mcs out of process; on a pool thread a domain unload can deadlock on
+            // its Process.Close, so it must never leave the calling thread.
+            var previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(new QueueingSynchronizationContext());
+            try
+            {
+                Task<object> task = ExecuteCode.HandleCommand(new JObject
+                {
+                    ["action"] = "execute",
+                    ["code"] = $"// {Guid.NewGuid():N}\nreturn 3;",
+                    ["compiler"] = "codedom"
+                });
+
+                Assert.IsTrue(task.IsCompleted, "A CodeDom compile must not be deferred to the thread pool.");
+                var result = ToJObject(task.Result);
+                Assert.IsTrue(result.Value<bool>("success"), result.ToString());
+                Assert.AreEqual(Thread.CurrentThread.ManagedThreadId, ExecuteCode.LastCompileThreadId);
             }
             finally
             {

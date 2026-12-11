@@ -80,7 +80,7 @@ namespace MCPForUnity.Editor.Tools
         };
 
         /// <summary>
-        /// Async entry point: a cache-missing compile runs on the thread pool so a cold Roslyn
+        /// Async entry point: a cache-missing Roslyn compile runs on the thread pool so a cold
         /// compile (hundreds of metadata references) no longer freezes the editor; loading the
         /// result into the cache and invoking it resume on the main thread. Without a
         /// SynchronizationContext to resume on, everything stays on the calling thread as before.
@@ -264,13 +264,14 @@ namespace MCPForUnity.Editor.Tools
 
             string[] codeDomPaths = usedCompiler == "codedom" ? FilterAssemblyPathsForCodeDom(assemblyPaths) : null;
 
+            // CodeDom stays on the calling thread: it runs mcs out of process, and a domain unload
+            // that meets a pool thread inside its Process.Close deadlocks the editor
+            // (mono_domain_try_unload waiting on AsyncStreamReader.Dispose). Only Roslyn, which
+            // compiles in-process, moves to the pool.
             CompileOutcome outcome;
-            if (offloadCompile)
+            if (offloadCompile && usedCompiler == "roslyn")
             {
-                // Hold domain reloads until the pool thread is done: a reload that starts mid-compile
-                // (e.g. scripts recompiling right after leaving Play Mode) deadlocks the editor, with
-                // mono_domain_try_unload waiting on a CodeDom thread stuck in Process.Close.
-                // ponytail: a compile that never returns now delays reloads instead of hanging the unload.
+                // Reloads wait for the pool thread, so no unload starts mid-compile.
                 UnityEditor.EditorApplication.LockReloadAssemblies();
                 try
                 {
