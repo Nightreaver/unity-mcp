@@ -422,6 +422,12 @@ namespace MCPForUnityTests.Editor.Tools
             var goodRes = ToJObject(ManageScriptableObject.HandleCommand(dryGood));
             Assert.IsTrue(goodRes.Value<bool>("success"), goodRes.ToString());
             Assert.IsTrue(goodRes["data"]!.Value<bool>("valid"), "Dry-run should accept a managed-reference append with a resolvable '$type'.");
+
+            // An unknown field fails the (all-or-nothing) apply, so dry-run must reject it too.
+            dryGood["patches"]![0]!["value"]!["noSuchField"] = 1;
+            var unknownRes = ToJObject(ManageScriptableObject.HandleCommand(dryGood));
+            Assert.IsTrue(unknownRes.Value<bool>("success"), unknownRes.ToString());
+            Assert.IsFalse(unknownRes["data"]!.Value<bool>("valid"), "Dry-run must reject a field the '$type' does not have.");
         }
 
         [Test]

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using MCPForUnity.Editor.Helpers;
 using MCPForUnity.Editor.Services;
@@ -1473,16 +1474,46 @@ namespace MCPForUnity.Editor.Tools
                     message = "ManagedReference requires a '$type' key naming the concrete type.";
                     return false;
                 }
+                foreach (var kvp in jObj)
+                {
+                    if (kvp.Key != "$type" && prop.FindPropertyRelative(kvp.Key) == null)
+                    {
+                        message = $"Managed reference '{ManagedRefTypeName(prop)}' has no serialized field '{kvp.Key}'.";
+                        return false;
+                    }
+                }
                 message = "Will patch existing managed reference fields.";
                 return true;
             }
-            if (ResolveType(typeName) == null)
+            Type concreteType = ResolveType(typeName);
+            if (concreteType == null)
             {
                 message = $"ManagedReference type not found: '{typeName}'.";
                 return false;
             }
+            // The apply is all or nothing, so an unknown field would fail the whole patch.
+            foreach (var kvp in jObj)
+            {
+                if (kvp.Key != "$type" && FindSerializedField(concreteType, kvp.Key) == null)
+                {
+                    message = $"'{concreteType.FullName}' has no serialized field '{kvp.Key}'.";
+                    return false;
+                }
+            }
             message = $"Will assign managed reference of type '{typeName}'.";
             return true;
+        }
+
+        /// <summary>Instance field Unity would serialize (public or [SerializeField], not [NonSerialized]), base types included.</summary>
+        private static FieldInfo FindSerializedField(Type type, string name)
+        {
+            for (Type t = type; t != null && t != typeof(object); t = t.BaseType)
+            {
+                var f = t.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (f != null && !f.IsNotSerialized && (f.IsPublic || f.IsDefined(typeof(SerializeField), true) || f.IsDefined(typeof(SerializeReference), true)))
+                    return f;
+            }
+            return null;
         }
 
         private static bool TryResolveTarget(JToken targetToken, out UnityEngine.Object target, out string targetPath, out string targetGuid, out object error)
