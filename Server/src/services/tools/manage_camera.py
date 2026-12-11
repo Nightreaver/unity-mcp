@@ -131,7 +131,7 @@ async def manage_camera(
     game_view_size: Annotated[str | None,
         "Game View resolution/aspect preset to use for the capture, matching the Game View toolbar "
         "dropdown. Accepts the exact label ('Full HD (1920x1080)', '4K UHD (3840x2160)', '16:9 Aspect'), "
-        "a 'WIDTHxHEIGHT' resolution ('1920x1080'), or a substring ('Full HD', '16:9'). game_view only; "
+        "a 'WIDTHxHEIGHT' resolution ('1920x1080'), or a substring ('Full HD', '16:9'). game_view only, not with batch/view_target/view_position; "
         "the Game View is left at the selected size after capture (like choosing it in the dropdown)."] = None,
 ) -> dict[str, Any] | ToolResult:
     """Unified camera management tool (Unity Camera + Cinemachine)."""

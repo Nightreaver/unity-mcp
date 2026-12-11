@@ -67,7 +67,7 @@ CAPTURE:
 | `orbit_distance` | `float \| str \| None` | — | Camera distance from target for batch='orbit' (default auto). |
 | `orbit_fov` | `float \| str \| None` | — | Camera FOV in degrees for batch='orbit' (default 60). |
 | `output_folder` | `str \| None` | — | Optional folder for screenshot output. Project-relative (e.g. 'Screenshots' or 'Assets/Screenshots') or absolute path inside the project. Overrides the user's Editor preference. If omitted, falls back to the Editor preference, then to the built-in default (Screenshots). |
-| `game_view_size` | `str \| None` | — | Game View resolution/aspect preset to use for the capture, matching the Game View toolbar dropdown. Accepts the exact label ('Full HD (1920x1080)', '4K UHD (3840x2160)', '16:9 Aspect'), a 'WIDTHxHEIGHT' resolution ('1920x1080'), or a substring ('Full HD', '16:9'). game_view only; the Game View is left at the selected size after capture (like choosing it in the dropdown). |
+| `game_view_size` | `str \| None` | — | Game View resolution/aspect preset to use for the capture, matching the Game View toolbar dropdown. Accepts the exact label ('Full HD (1920x1080)', '4K UHD (3840x2160)', '16:9 Aspect'), a 'WIDTHxHEIGHT' resolution ('1920x1080'), or a substring ('Full HD', '16:9'). game_view only, not with batch/view_target/view_position; the Game View is left at the selected size after capture (like choosing it in the dropdown). |
 
 ## Returns
 

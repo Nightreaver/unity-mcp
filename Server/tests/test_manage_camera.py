@@ -589,3 +589,29 @@ def test_action_uppercase(mock_unity):
     )
     assert result["success"] is True
     assert mock_unity["params"]["action"] == "ping"
+
+
+# ---------------------------------------------------------------------------
+# game_view_size
+# ---------------------------------------------------------------------------
+
+def test_screenshot_game_view_size_is_forwarded(mock_unity):
+    result = asyncio.run(
+        manage_camera(SimpleNamespace(), action="screenshot", game_view_size=" Full HD ")
+    )
+    assert result["success"] is True
+    assert mock_unity["params"]["gameViewSize"] == "Full HD"
+
+
+@pytest.mark.parametrize("extra", [
+    {"batch": "surround"},
+    {"view_target": "Player"},
+    {"view_position": [0, 1, 2]},
+])
+def test_screenshot_game_view_size_rejected_where_it_would_be_ignored(mock_unity, extra):
+    result = asyncio.run(
+        manage_camera(SimpleNamespace(), action="screenshot", game_view_size="1920x1080", **extra)
+    )
+    assert result["success"] is False
+    assert "game_view_size does not apply" in result["message"]
+    assert "params" not in mock_unity

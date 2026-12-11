@@ -516,6 +516,11 @@ def build_screenshot_params(
                     "success": False,
                     "message": "game_view_size only applies to capture_source='game_view'.",
                 }
+            if batch or view_target is not None or view_position is not None:
+                return {
+                    "success": False,
+                    "message": "game_view_size does not apply to batch or view_target/view_position captures.",
+                }
             params["gameViewSize"] = trimmed_size
     if batch:
         params["batch"] = batch

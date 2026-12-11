@@ -136,8 +136,35 @@ namespace MCPForUnity.Editor.Helpers
             if (member == null) { error = "Game View 'selectedSizeIndex' member not found."; return false; }
 
             previousIndex = GetSelectedIndex(gv, member);
-            SetSelectedIndex(gv, member, index);
-            gv.Repaint();
+            // The dropdown's own handler also re-lays out the view; the bare setter does not, and
+            // a capture right after it would still see the old size.
+            var callback = TGameView.GetMethod("SizeSelectionCallback", Members, null, new[] { typeof(int), typeof(object) }, null);
+            try
+            {
+                if (callback != null) callback.Invoke(gv, new object[] { index, null });
+                else SetSelectedIndex(gv, member, index);
+            }
+            catch (TargetInvocationException)
+            {
+                SetSelectedIndex(gv, member, index);
+            }
+            if (GetSelectedIndex(gv, member) != index)
+            {
+                error = $"Game View did not accept size index {index}.";
+                return false;
+            }
+
+            // Render once now, so cameras report the new size to a capture in this same call.
+            var repaintNow = typeof(EditorWindow).GetMethod("RepaintImmediately", Members, null, Type.EmptyTypes, null);
+            try
+            {
+                if (repaintNow != null) repaintNow.Invoke(gv, null);
+                else gv.Repaint();
+            }
+            catch (TargetInvocationException)
+            {
+                gv.Repaint();
+            }
             return true;
         }
 

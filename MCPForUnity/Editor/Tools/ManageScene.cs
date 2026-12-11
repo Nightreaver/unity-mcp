@@ -555,7 +555,21 @@ namespace MCPForUnity.Editor.Tools
                         return new ErrorResponse(
                             "capture_source='scene_view' does not support camera selection. Remove 'camera' or use capture_source='game_view'.");
                     }
+                    if (!string.IsNullOrWhiteSpace(cmd.gameViewSize))
+                    {
+                        return new ErrorResponse(
+                            "capture_source='scene_view' does not support game_view_size. Remove 'game_view_size' or use capture_source='game_view'.");
+                    }
                     return CaptureSceneViewScreenshot(cmd, fileName, resolvedSuperSize, includeImage, maxResolution);
+                }
+
+                // Batch and positioned captures render their own camera at their own size; a
+                // Game View size would be silently ignored there.
+                bool positioned = (cmd.viewTarget != null && cmd.viewTarget.Type != JTokenType.Null) || cmd.viewPosition.HasValue;
+                if (!string.IsNullOrWhiteSpace(cmd.gameViewSize) && (!string.IsNullOrEmpty(cmd.batch) || positioned))
+                {
+                    return new ErrorResponse(
+                        "game_view_size does not apply to batch or view_target/view_position captures. Remove 'game_view_size' or capture the Game View directly.");
                 }
 
                 // Batch capture (e.g., "surround" for 6 angles around the scene)
@@ -569,7 +583,7 @@ namespace MCPForUnity.Editor.Tools
                 }
 
                 // Positioned view-based capture (creates temp camera at view_position, aimed at view_target)
-                if ((cmd.viewTarget != null && cmd.viewTarget.Type != JTokenType.Null) || cmd.viewPosition.HasValue)
+                if (positioned)
                 {
                     return CapturePositionedScreenshot(cmd);
                 }
