@@ -51,7 +51,7 @@ async def manage_asset_store(
     action: Annotated[str, "The asset store action to perform."],
     product_id: Annotated[Optional[int], "Asset Store product ID (for download/import actions)."] = None,
     page: Annotated[Optional[int], "Page number for list_purchases (1-based)."] = None,
-    page_size: Annotated[Optional[int], "Results per page for list_purchases."] = None,
+    page_size: Annotated[Optional[int], "Results per page for list_purchases (1-200, default 50)."] = None,
 ) -> dict[str, Any]:
     action_lower = action.lower()
     if action_lower not in ALL_ACTIONS:

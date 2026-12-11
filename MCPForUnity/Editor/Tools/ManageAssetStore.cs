@@ -42,17 +42,19 @@ namespace MCPForUnity.Editor.Tools
         private static Type _downloadOperationType;
         private static PropertyInfo _downloadOpErrorMessage;
 
+        // Calls in flight; the hidden window is torn down when the last one finishes,
+        // not under a concurrent call that still uses it.
+        private static int _activeCalls;
+
+        // A page loads every purchase up to it, so an unbounded size loads the whole library.
+        private const int MaxPageSize = 200;
+
         [InitializeOnLoadMethod]
         private static void OnLoad()
         {
-            AssemblyReloadEvents.afterAssemblyReload += () =>
-            {
-                _reflectionInitialized = false;
-                _reflectionAvailable = false;
-                DestroyHiddenWindow();
-                _cachedRoot = null;
-                _serviceCache.Clear();
-            };
+            // Before the reload: afterwards the static reference to the hidden window is gone
+            // and the window itself would survive as an orphan.
+            AssemblyReloadEvents.beforeAssemblyReload += DestroyHiddenWindow;
         }
 
         // ── Entry point ───────────────────────────────────────────────────
@@ -70,6 +72,7 @@ namespace MCPForUnity.Editor.Tools
 
             string action = actionResult.Value.ToLowerInvariant();
 
+            _activeCalls++;
             try
             {
                 switch (action)
@@ -90,6 +93,11 @@ namespace MCPForUnity.Editor.Tools
             catch (Exception ex)
             {
                 return new ErrorResponse(ex.Message, new { stackTrace = ex.StackTrace });
+            }
+            finally
+            {
+                if (--_activeCalls == 0)
+                    DestroyHiddenWindow();
             }
         }
 
@@ -118,16 +126,16 @@ namespace MCPForUnity.Editor.Tools
 
         private static async Task<object> ListPurchasesAsync(ToolParams p)
         {
+            int page = p.GetInt("page") ?? 1;
+            int pageSize = p.GetInt("page_size") ?? p.GetInt("pageSize") ?? 50;
+            if (page < 1) return new ErrorResponse("'page' must be >= 1.");
+            if (pageSize < 1 || pageSize > MaxPageSize) return new ErrorResponse($"'page_size' must be 1..{MaxPageSize}.");
+
             if (!EnsureReflection(out var error))
                 return error;
 
             if (!CheckLoggedIn(out var authError))
                 return authError;
-
-            int page = p.GetInt("page") ?? 1;
-            int pageSize = p.GetInt("page_size") ?? p.GetInt("pageSize") ?? 50;
-            if (page < 1) return new ErrorResponse("'page' must be >= 1.");
-            if (pageSize < 1) return new ErrorResponse("'page_size' must be >= 1.");
 
             try
             {
@@ -135,7 +143,7 @@ namespace MCPForUnity.Editor.Tools
 
                 var (myAssetsPage, vsl, realTotal) = GetMyAssetsPageInfo();
                 int loadedCount = GetVisualStateLoaded(vsl);
-                int needed = Math.Min(page * pageSize, realTotal > 0 ? realTotal : int.MaxValue);
+                int needed = (int)Math.Min((long)page * pageSize, realTotal > 0 ? realTotal : int.MaxValue);
 
                 if (needed > loadedCount && loadedCount < realTotal && myAssetsPage != null)
                 {
@@ -172,10 +180,6 @@ namespace MCPForUnity.Editor.Tools
             catch (Exception e)
             {
                 return new ErrorResponse($"Failed to list purchases: {e.Message}");
-            }
-            finally
-            {
-                DestroyHiddenWindow();
             }
         }
 
@@ -256,12 +260,17 @@ namespace MCPForUnity.Editor.Tools
 
         private static void DestroyHiddenWindow()
         {
-            if (_hiddenWindowInstance != null)
+            // If the user opened the Package Manager meanwhile, GetWindow adopted our hidden
+            // instance and showed it (m_Parent is its host view): that window is theirs now.
+            var parentField = typeof(EditorWindow).GetField("m_Parent", BindingFlags.NonPublic | BindingFlags.Instance);
+            bool adopted = _hiddenWindowInstance != null
+                && parentField?.GetValue(_hiddenWindowInstance) as UnityEngine.Object != null;
+            if (_hiddenWindowInstance != null && !adopted)
             {
                 try { UnityEngine.Object.DestroyImmediate(_hiddenWindowInstance); }
                 catch (Exception e) { McpLog.Warn($"[ManageAssetStore] DestroyHiddenWindow: {e.Message}"); }
-                _hiddenWindowInstance = null;
             }
+            _hiddenWindowInstance = null;
 
             _cachedRoot = null;
             _serviceCache.Clear();
@@ -449,18 +458,18 @@ namespace MCPForUnity.Editor.Tools
 
         private static async Task<object> DownloadAsync(ToolParams p)
         {
-            if (!EnsureReflection(out var error))
-                return error;
-
-            if (!CheckLoggedIn(out var authError))
-                return authError;
-
             var productIdResult = p.GetRequired("product_id", "'product_id' parameter is required for download.");
             if (!productIdResult.IsSuccess)
                 return new ErrorResponse(productIdResult.ErrorMessage);
 
             if (!long.TryParse(productIdResult.Value, out long productId))
                 return new ErrorResponse($"'product_id' must be a number, got '{productIdResult.Value}'.");
+
+            if (!EnsureReflection(out var error))
+                return error;
+
+            if (!CheckLoggedIn(out var authError))
+                return authError;
 
             try
             {
@@ -487,10 +496,6 @@ namespace MCPForUnity.Editor.Tools
             catch (Exception e)
             {
                 return new ErrorResponse($"Failed to start download: {e.Message}");
-            }
-            finally
-            {
-                DestroyHiddenWindow();
             }
         }
 
@@ -525,10 +530,6 @@ namespace MCPForUnity.Editor.Tools
             catch (Exception e)
             {
                 return new ErrorResponse($"Failed to import package: {e.Message}");
-            }
-            finally
-            {
-                DestroyHiddenWindow();
             }
         }
 
