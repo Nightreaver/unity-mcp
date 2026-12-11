@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using UnityEditor;
@@ -898,6 +899,50 @@ namespace MCPForUnityTests.Editor.Tools
 
             Assert.IsFalse(result.Value<bool>("success"));
             Assert.That(result["error"].ToString(), Does.Contain("traversal"));
+        }
+
+        // ---- Render UI ----
+
+        [Test]
+        public void RenderUI_DirectUxml_LeavesProjectPanelSettingsAlone()
+        {
+            string psPath = $"{TempRoot}/RenderPanel.asset";
+            var projectPs = ScriptableObject.CreateInstance<PanelSettings>();
+            AssetDatabase.CreateAsset(projectPs, psPath);
+
+            string uxmlPath = $"{TempRoot}/Render_{Guid.NewGuid():N}.uxml";
+            ManageUI.HandleCommand(new JObject
+            {
+                ["action"] = "create",
+                ["path"] = uxmlPath,
+                ["contents"] = "<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Label text=\"hi\" /></ui:UXML>",
+            });
+            var renderParams = new JObject
+            {
+                ["action"] = "render_ui",
+                ["path"] = uxmlPath,
+                ["width"] = 64,
+                ["height"] = 64,
+                ["output_folder"] = TempRoot,
+            };
+
+            // First call only assigns the RenderTexture; the panel is still alive afterwards.
+            var first = ToJObject(ManageUI.HandleCommand(renderParams));
+            Assert.IsTrue(first.Value<bool>("success"), first.ToString());
+
+            foreach (string guid in AssetDatabase.FindAssets("t:PanelSettings"))
+            {
+                var ps = AssetDatabase.LoadAssetAtPath<PanelSettings>(AssetDatabase.GUIDToAssetPath(guid));
+                Assert.IsNull(ps.targetTexture, $"render_ui redirected project PanelSettings '{AssetDatabase.GetAssetPath(ps)}'.");
+            }
+            Assert.IsEmpty(AssetDatabase.FindAssets("RT_MCP_UI_Render_ t:RenderTexture"),
+                "A direct-UXML render must not create RenderTexture assets.");
+
+            // Second call reads the pixels and tears the temp panel down.
+            var second = ToJObject(ManageUI.HandleCommand(renderParams));
+            Assert.IsTrue(second.Value<bool>("success"), second.ToString());
+            Assert.IsFalse(UnityEngine.Resources.FindObjectsOfTypeAll<GameObject>().Any(g => g.name == "__MCP_UI_Render_Temp__"),
+                "Temp render panel outlived the follow-up call.");
         }
     }
 }

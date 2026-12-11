@@ -32,6 +32,25 @@ namespace MCPForUnity.Editor.Tools
 
         private static void CleanupRenderTextures()
         {
+            // Temp panels for direct-UXML renders are HideAndDontSave and outlive a domain
+            // reload; destroy them (and their private PanelSettings) while we still know them.
+            foreach (var go in s_uxmlRenderGos.Values)
+                DestroyTempPanel(go);
+            s_uxmlRenderGos.Clear();
+
+            // A first render_ui call leaves targetTexture pointing at our RT until the
+            // follow-up call. Detach it before the RT goes, or the user's panel keeps
+            // rendering off screen into a deleted texture.
+            var ours = new HashSet<RenderTexture>(s_panelRTs.Values.Where(rt => rt != null));
+            foreach (var ps in UnityEngine.Resources.FindObjectsOfTypeAll<PanelSettings>())
+            {
+                if (ps.targetTexture != null && ours.Contains(ps.targetTexture))
+                {
+                    ps.targetTexture = null;
+                    EditorUtility.SetDirty(ps);
+                }
+            }
+
             foreach (var kvp in s_panelRTs)
             {
                 if (kvp.Value == null) continue;
@@ -813,7 +832,27 @@ namespace MCPForUnity.Editor.Tools
         // by UXML asset path.  UI Toolkit only paints into the RenderTexture during
         // the editor repaint loop that runs *between* the two render_ui calls, so the
         // panel must survive from the assign-RT call to the read-pixels call.
+        // Each one renders through its own in-memory PanelSettings copy, never the
+        // user's asset, so it never shows up in (or redirects) the user's UI.
         private static readonly Dictionary<string, GameObject> s_uxmlRenderGos = new();
+
+        private static void DestroyTempPanel(GameObject go)
+        {
+            if (go == null) return;
+            var ps = go.GetComponent<UIDocument>()?.panelSettings;
+            if (ps != null && string.IsNullOrEmpty(AssetDatabase.GetAssetPath(ps)))
+            {
+                int psId = ps.GetInstanceIDCompat();
+                if (s_panelRTs.TryGetValue(psId, out var rt) && rt != null)
+                {
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
+                s_panelRTs.Remove(psId);
+                UnityEngine.Object.DestroyImmediate(ps);
+            }
+            UnityEngine.Object.DestroyImmediate(go);
+        }
 
         // Play-mode coroutine capture state.  Only one capture is in-flight at a
         // time; concurrent render_ui calls while a capture is pending are rejected
@@ -1005,14 +1044,17 @@ namespace MCPForUnity.Editor.Tools
                         tempGo.hideFlags = HideFlags.HideAndDontSave;
                         uiDoc = tempGo.AddComponent<UIDocument>();
 
+                        // Copy the project's first PanelSettings (keeps its theme and
+                        // scaling) into memory; the copy gets our RenderTexture.
                         string[] guids = AssetDatabase.FindAssets("t:PanelSettings");
-                        PanelSettings ps = null;
-                        if (guids.Length > 0)
-                            ps = AssetDatabase.LoadAssetAtPath<PanelSettings>(AssetDatabase.GUIDToAssetPath(guids[0]));
-                        // Auto-created default is kept as a normal project asset
-                        // (matches AttachUIDocument) — no per-call create/delete churn.
-                        if (ps == null)
-                            ps = CreateDefaultPanelSettings("Assets/UI/DefaultPanelSettings.asset");
+                        PanelSettings source = guids.Length > 0
+                            ? AssetDatabase.LoadAssetAtPath<PanelSettings>(AssetDatabase.GUIDToAssetPath(guids[0]))
+                            : null;
+                        PanelSettings ps = source != null
+                            ? UnityEngine.Object.Instantiate(source)
+                            : ScriptableObject.CreateInstance<PanelSettings>();
+                        ps.hideFlags = HideFlags.HideAndDontSave;
+                        ps.targetTexture = null;
 
                         uiDoc.panelSettings = ps;
                         uiDoc.visualTreeAsset = vta;
@@ -1068,17 +1110,25 @@ namespace MCPForUnity.Editor.Tools
 
                 if (rt == null)
                 {
-                    // Create RT as an asset so PanelSettings can serialize the reference properly
                     rt = new RenderTexture(width, height, 32, RenderTextureFormat.ARGB32);
                     rt.name = $"MCP_UI_Render_{psId}";
                     rt.Create();
 
-                    string rtFolder = "Assets/UI";
-                    if (!AssetDatabase.IsValidFolder(rtFolder))
-                        AssetDatabase.CreateFolder("Assets", "UI");
-                    string rtAssetPath = $"{rtFolder}/RT_MCP_UI_Render_{psId}.renderTexture";
-                    AssetDatabase.CreateAsset(rt, rtAssetPath);
-                    AssetDatabase.SaveAssets();
+                    if (tempGo != null)
+                    {
+                        // Our own in-memory panel: nothing serializes the reference.
+                        rt.hideFlags = HideFlags.HideAndDontSave;
+                    }
+                    else
+                    {
+                        // Create RT as an asset so PanelSettings can serialize the reference properly
+                        string rtFolder = "Assets/UI";
+                        if (!AssetDatabase.IsValidFolder(rtFolder))
+                            AssetDatabase.CreateFolder("Assets", "UI");
+                        string rtAssetPath = $"{rtFolder}/RT_MCP_UI_Render_{psId}.renderTexture";
+                        AssetDatabase.CreateAsset(rt, rtAssetPath);
+                        AssetDatabase.SaveAssets();
+                    }
 
                     panelSettings.targetTexture = rt;
                     s_panelRTs[psId] = rt;
@@ -1203,7 +1253,7 @@ namespace MCPForUnity.Editor.Tools
                 {
                     if (!string.IsNullOrEmpty(uxmlPath))
                         s_uxmlRenderGos.Remove(uxmlPath);
-                    UnityEngine.Object.DestroyImmediate(tempGo);
+                    DestroyTempPanel(tempGo);
                 }
             }
         }
