@@ -31,7 +31,7 @@ INSTALL:
 | `action` | `str` | yes | The asset store action to perform. |
 | `product_id` | `int \| None` | — | Asset Store product ID (for download/import actions). |
 | `page` | `int \| None` | — | Page number for list_purchases (1-based). |
-| `page_size` | `int \| None` | — | Results per page for list_purchases. |
+| `page_size` | `int \| None` | — | Results per page for list_purchases (1-200, default 50). |
 
 ## Returns
 
