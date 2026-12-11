@@ -6,6 +6,7 @@ from typing import Optional, Any
 from cli.utils.config import get_config
 from cli.utils.output import format_output, print_success
 from cli.utils.connection import run_command, handle_unity_errors
+from services.tools.manage_asset_store import SLOW_ACTION_TIMEOUT_S
 
 
 @click.group("asset-store")
@@ -41,12 +42,12 @@ def list_purchases(page: Optional[int], page_size: Optional[int]):
         unity-mcp asset-store list --page 1 --page-size 20
     """
     config = get_config()
-    params: dict[str, Any] = {"action": "list_purchases"}
+    params: dict[str, Any] = {"action": "list_purchases", "timeout_seconds": SLOW_ACTION_TIMEOUT_S["list_purchases"]}
     if page is not None:
         params["page"] = page
     if page_size is not None:
         params["page_size"] = page_size
-    result = run_command("manage_asset_store", params, config)
+    result = run_command("manage_asset_store", params, config, timeout=params["timeout_seconds"] + 10)
     click.echo(format_output(result, config.format))
 
 
@@ -61,7 +62,9 @@ def download(product_id: int):
         unity-mcp asset-store download 12345
     """
     config = get_config()
-    result = run_command("manage_asset_store", {"action": "download", "product_id": product_id}, config)
+    timeout_s = SLOW_ACTION_TIMEOUT_S["download"]
+    params = {"action": "download", "product_id": product_id, "timeout_seconds": timeout_s}
+    result = run_command("manage_asset_store", params, config, timeout=timeout_s + 10)
     click.echo(format_output(result, config.format))
     if result.get("success"):
         print_success("Download complete.")

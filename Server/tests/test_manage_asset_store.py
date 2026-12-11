@@ -140,6 +140,24 @@ class TestManageAssetStoreToolValidation:
         assert result["success"] is True
         sent_params = mock_send.call_args.args[1]
         assert sent_params["action"] == "check_auth"
+        assert "timeout_seconds" not in sent_params
+
+    @pytest.mark.parametrize("action", ["list_purchases", "download"])
+    def test_slow_actions_request_a_long_timeout(self, action):
+        from services.tools.manage_asset_store import manage_asset_store
+
+        ctx = MagicMock()
+        ctx.get_state = AsyncMock(return_value=None)
+
+        with patch(
+            "services.tools.manage_asset_store._send_asset_store_command",
+            new_callable=AsyncMock,
+        ) as mock_send:
+            mock_send.return_value = {"success": True, "message": "OK"}
+            asyncio.run(manage_asset_store(ctx, action=action, product_id=1))
+
+        # Unity waits up to 300 s for a download; the 30 s default cut it off.
+        assert mock_send.call_args.args[1]["timeout_seconds"] > 300
 
 
 # =============================================================================
@@ -163,6 +181,7 @@ class TestAssetStoreQueryCLICommands:
         assert params["action"] == "list_purchases"
         assert "page" not in params
         assert "page_size" not in params
+        assert mock_run.call_args.kwargs["timeout"] > params["timeout_seconds"] > 30
 
     def test_list_with_pagination(self, cli_runner):
         result, mock_run = cli_runner(["list", "--page", "2", "--page-size", "10"])
@@ -183,6 +202,8 @@ class TestAssetStoreInstallCLICommands:
         params = mock_run.call_args.args[1]
         assert params["action"] == "download"
         assert params["product_id"] == 12345
+        assert params["timeout_seconds"] > 300
+        assert mock_run.call_args.kwargs["timeout"] > params["timeout_seconds"]
 
     def test_import_builds_correct_params(self, cli_runner):
         result, mock_run = cli_runner(["import", "12345"])

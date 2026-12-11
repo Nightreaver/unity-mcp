@@ -12,6 +12,10 @@ ALL_ACTIONS = [
     "check_auth", "list_purchases", "download", "import",
 ]
 
+# Unity waits up to 300 s for a download and ~46 s for a first My Assets load
+# (ManageAssetStore.cs); the 30 s default transport timeout cut both off.
+SLOW_ACTION_TIMEOUT_S = {"list_purchases": 330, "download": 330}
+
 
 async def _send_asset_store_command(
     ctx: Context,
@@ -57,6 +61,8 @@ async def manage_asset_store(
         }
 
     params_dict: dict[str, Any] = {"action": action_lower}
+    if action_lower in SLOW_ACTION_TIMEOUT_S:
+        params_dict["timeout_seconds"] = SLOW_ACTION_TIMEOUT_S[action_lower]
     param_map = {
         "product_id": product_id,
         "page": page,
