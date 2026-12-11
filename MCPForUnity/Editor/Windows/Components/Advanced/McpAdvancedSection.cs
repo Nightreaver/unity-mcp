@@ -185,7 +185,7 @@ namespace MCPForUnity.Editor.Windows.Components.Advanced
                 var autoConnectLabel = autoConnectOnServerStartToggle.parent?.Q<Label>();
                 if (autoConnectLabel != null)
                     autoConnectLabel.tooltip = autoConnectOnServerStartToggle.tooltip;
-                autoConnectOnServerStartToggle.SetValueWithoutNotify(EditorPrefs.GetBool(EditorPrefKeys.AutoConnectOnServerStart, false));
+                autoConnectOnServerStartToggle.SetValueWithoutNotify(ConnectTriggerWatcher.AutoConnectEnabled);
             }
 
             gitUrlOverride.value = EditorPrefs.GetString(EditorPrefKeys.GitUrlOverride, "");
@@ -270,7 +270,7 @@ namespace MCPForUnity.Editor.Windows.Components.Advanced
             {
                 autoConnectOnServerStartToggle.RegisterValueChangedCallback(evt =>
                 {
-                    EditorPrefs.SetBool(EditorPrefKeys.AutoConnectOnServerStart, evt.newValue);
+                    ConnectTriggerWatcher.AutoConnectEnabled = evt.newValue;
                 });
             }
 
@@ -421,7 +421,7 @@ namespace MCPForUnity.Editor.Windows.Components.Advanced
             if (autoStartOnLoadToggle != null)
                 autoStartOnLoadToggle.value = EditorPrefs.GetBool(EditorPrefKeys.AutoStartOnLoad, false);
             if (autoConnectOnServerStartToggle != null)
-                autoConnectOnServerStartToggle.value = EditorPrefs.GetBool(EditorPrefKeys.AutoConnectOnServerStart, false);
+                autoConnectOnServerStartToggle.value = ConnectTriggerWatcher.AutoConnectEnabled;
             debugLogsToggle.value = EditorPrefs.GetBool(EditorPrefKeys.DebugLogs, false);
             if (logRecordToggle != null)
                 logRecordToggle.value = McpLogRecord.IsEnabled;

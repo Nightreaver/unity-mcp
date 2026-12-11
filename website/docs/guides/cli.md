@@ -55,7 +55,7 @@ unity-mcp instance current
 
 # Trigger a running (but disconnected) Unity Editor to start its MCP session,
 # same as clicking Connect in the MCP window. Optional arg targets one project
-# by folder name or hash prefix.
+# by name, hash prefix (4+ chars) or Name@hash, as "instance list" prints it.
 unity-mcp instance connect
 unity-mcp instance connect MyProject --no-wait
 ```

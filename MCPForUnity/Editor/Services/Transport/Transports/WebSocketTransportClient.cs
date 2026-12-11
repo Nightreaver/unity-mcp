@@ -38,6 +38,9 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
 
         private static readonly TimeSpan DefaultKeepAliveInterval = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan DefaultCommandTimeout = TimeSpan.FromSeconds(30);
+        // A listener that accepts TCP but never answers the upgrade would otherwise hold the
+        // start (and every caller waiting on it) forever.
+        private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
 
         private readonly IToolDiscoveryService _toolDiscoveryService;
         private ClientWebSocket _socket;
@@ -274,13 +277,20 @@ namespace MCPForUnity.Editor.Services.Transport.Transports
 
                 try
                 {
-                    await _socket.ConnectAsync(candidate, connectionToken).ConfigureAwait(false);
+                    using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(connectionToken);
+                    attemptCts.CancelAfter(ConnectTimeout);
+                    await _socket.ConnectAsync(candidate, attemptCts.Token).ConfigureAwait(false);
                     connectedEndpoint = candidate;
                     break;
                 }
                 catch (OperationCanceledException) when (connectionToken.IsCancellationRequested)
                 {
                     throw;
+                }
+                catch (OperationCanceledException)
+                {
+                    lastConnectError = new TimeoutException($"no WebSocket handshake within {ConnectTimeout.TotalSeconds:0}s");
+                    McpLog.Debug($"[WebSocket] Connect timed out for {candidate}");
                 }
                 catch (Exception ex)
                 {
