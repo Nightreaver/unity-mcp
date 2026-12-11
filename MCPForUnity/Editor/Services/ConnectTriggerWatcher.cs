@@ -32,7 +32,7 @@ namespace MCPForUnity.Editor.Services
         private const double TriggerMaxAgeSeconds = 15.0;
         private const double ReachabilityPollIntervalSeconds = 3.0;
         private const double FailedStartBackoffSeconds = 15.0;
-        // A single (250 ms) connect probe can fail after a main-thread stall; only this many in a row mark
+        // A single connect probe can fail under thread-pool starvation; only this many in a row mark
         // the server as down (so the next reachable probe counts as a restart).
         private const int UnreachableProbesForServerDown = 3;
         private const string ServerWasReachableKey = "ConnectTriggerWatcher.ServerWasReachable";
@@ -48,6 +48,8 @@ namespace MCPForUnity.Editor.Services
         private static double lastReachabilityPollTime;
         private static double autoConnectNotBefore;
         private static int consecutiveUnreachableProbes;
+        // In flight on the thread pool; read on a later tick so the editor never waits on it.
+        private static System.Threading.Tasks.Task<bool> reachabilityProbe;
 
         private static readonly string TriggerPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -131,20 +133,18 @@ namespace MCPForUnity.Editor.Services
 
         private static void PollAutoConnect(double now)
         {
-            if (now - lastReachabilityPollTime < ReachabilityPollIntervalSeconds)
+            if (reachabilityProbe == null && now - lastReachabilityPollTime < ReachabilityPollIntervalSeconds)
             {
                 return;
             }
-            lastReachabilityPollTime = now;
 
             try
             {
-                if (!EditorPrefs.GetBool(EditorPrefKeys.AutoConnectOnServerStart, false))
+                if (!EditorPrefs.GetBool(EditorPrefKeys.AutoConnectOnServerStart, false)
+                    || !EditorConfigurationCache.Instance.UseHttpTransport
+                    || HttpEndpointUtility.IsRemoteScope())
                 {
-                    return;
-                }
-                if (!EditorConfigurationCache.Instance.UseHttpTransport || HttpEndpointUtility.IsRemoteScope())
-                {
+                    reachabilityProbe = null;
                     return;
                 }
 
@@ -156,21 +156,37 @@ namespace MCPForUnity.Editor.Services
                     || SessionState.GetBool(HttpAutoStartHandler.ConnectPendingKey, false)
                     || now < autoConnectNotBefore)
                 {
+                    reachabilityProbe = null;
                     return;
                 }
 
-                // Already connected: nothing to heal, and the probe is a blocking connect
-                // attempt on the main thread. A running HTTP Local session implies the server
+                // Already connected: nothing to heal. A running HTTP Local session implies the server
                 // is up, so record it as reachable: a later manual End Session must not look
                 // like a server (re)start (rising edge) on the next probe.
                 if (MCPServiceLocator.Bridge.IsRunning)
                 {
+                    reachabilityProbe = null;
                     consecutiveUnreachableProbes = 0;
                     SessionState.SetBool(ServerWasReachableKey, true);
                     return;
                 }
 
-                bool reachable = MCPServiceLocator.Server.IsLocalHttpServerReachable();
+                // The connect attempt runs on the pool: on Windows a refused loopback connect takes
+                // ~2 s, so probing on the main thread stalled the editor every interval while the
+                // server was down.
+                if (reachabilityProbe == null)
+                {
+                    lastReachabilityPollTime = now;
+                    reachabilityProbe = MCPServiceLocator.Server.IsLocalHttpServerReachableAsync();
+                    return;
+                }
+                if (!reachabilityProbe.IsCompleted)
+                {
+                    return;
+                }
+                bool reachable = reachabilityProbe.Status == System.Threading.Tasks.TaskStatus.RanToCompletion
+                    && reachabilityProbe.Result;
+                reachabilityProbe = null;
                 bool wasReachable = SessionState.GetBool(ServerWasReachableKey, false);
                 if (reachable)
                 {

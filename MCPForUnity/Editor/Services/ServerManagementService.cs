@@ -477,17 +477,42 @@ namespace MCPForUnity.Editor.Services
             }
         }
 
-        public bool IsLocalHttpServerReachable()
+        public System.Threading.Tasks.Task<bool> IsLocalHttpServerReachableAsync()
+        {
+            Uri uri = TryGetLocalProbeUri();
+            if (uri == null)
+            {
+                return System.Threading.Tasks.Task.FromResult(false);
+            }
+            // Off the main thread the probe can wait longer than the 250 ms UI budget: on Windows
+            // a refused loopback connect takes ~2 s, so a blocking probe always paid the full wait.
+            return System.Threading.Tasks.Task.Run(() => TryConnectToLocalPort(uri.Host, uri.Port, timeoutMs: 1000));
+        }
+
+        private Uri TryGetLocalProbeUri()
         {
             try
             {
                 string httpUrl = HttpEndpointUtility.GetLocalBaseUrl();
                 if (!IsLocalUrl(httpUrl))
                 {
-                    return false;
+                    return null;
                 }
 
-                if (!Uri.TryCreate(httpUrl, UriKind.Absolute, out var uri) || uri.Port <= 0)
+                return Uri.TryCreate(httpUrl, UriKind.Absolute, out var uri) && uri.Port > 0 ? uri : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public bool IsLocalHttpServerReachable()
+        {
+            try
+            {
+                Uri uri = TryGetLocalProbeUri();
+                if (uri == null)
                 {
                     return false;
                 }

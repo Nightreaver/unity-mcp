@@ -67,6 +67,12 @@ namespace MCPForUnity.Editor.Services
         bool IsLocalHttpServerReachable();
 
         /// <summary>
+        /// Same check without blocking the caller: the URL is read on the calling (main) thread,
+        /// the connect attempt runs on the thread pool. For periodic probes from the editor tick.
+        /// </summary>
+        System.Threading.Tasks.Task<bool> IsLocalHttpServerReachableAsync();
+
+        /// <summary>
         /// Attempts to get the command that will be executed when starting the local HTTP server
         /// </summary>
         /// <param name="command">The command that will be executed when available</param>
