@@ -25,6 +25,17 @@ namespace MCPForUnityTests.Editor.Tools.Fixtures
         public float rate;
     }
 
+    public static class ManageScriptableObjectFeatureHost
+    {
+        // Nested type: Unity reports it as 'Host/LevelFeature', Type.FullName as 'Host+LevelFeature'.
+        [Serializable]
+        public class LevelFeature : IManageScriptableObjectFeature
+        {
+            public int level;
+            public int bonus;
+        }
+    }
+
     // NOTE: File name matches class name so Unity can resolve a MonoScript asset for this ScriptableObject type.
     public class ManageScriptableObjectTestDefinition : ManageScriptableObjectTestDefinitionBase
     {

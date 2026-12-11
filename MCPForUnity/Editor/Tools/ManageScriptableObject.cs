@@ -1341,10 +1341,10 @@ namespace MCPForUnity.Editor.Tools
 
         /// <summary>
         /// Sets a [SerializeReference] (managed reference) property. The JSON value carries a
-        /// "$type" discriminator naming the concrete type to instantiate ("type" is accepted as
-        /// an alias); the remaining keys are mapped onto the instance's serialized fields.
-        /// A null value clears the reference. Omitting "$type" patches the fields of the
-        /// already-assigned instance (fails if none is assigned yet).
+        /// "$type" discriminator naming the concrete type to instantiate; the remaining keys are
+        /// mapped onto the instance's serialized fields. A null value clears the reference.
+        /// Omitting "$type" patches the fields of the already-assigned instance (fails if none
+        /// is assigned yet). All or nothing: if any field fails, the target is restored.
         /// </summary>
         private static bool TrySetManagedReference(SerializedProperty prop, JToken valueToken, out string message, int depth)
         {
@@ -1363,8 +1363,7 @@ namespace MCPForUnity.Editor.Tools
                 return false;
             }
 
-            string usedKey = jObj["$type"] != null ? "$type" : (jObj["type"] != null ? "type" : null);
-            string typeName = usedKey != null ? jObj[usedKey]?.ToString() : null;
+            string typeName = jObj["$type"]?.ToString();
 
             Type concreteType = null;
             if (!string.IsNullOrWhiteSpace(typeName))
@@ -1379,6 +1378,13 @@ namespace MCPForUnity.Editor.Tools
 
             string basePath = prop.propertyPath;
             var so = prop.serializedObject;
+
+            // The instance has to be applied before its child fields resolve, so a failed field
+            // would otherwise leave the old instance replaced. Snapshot the target (earlier
+            // pending patches included) and restore it on any failure.
+            so.ApplyModifiedProperties();
+            var target = so.targetObject;
+            string snapshot = EditorJsonUtility.ToJson(target);
 
             // Instantiate + assign only when a *new* concrete type is requested. Assigning
             // the instance and persisting it is what makes the child fields resolvable.
@@ -1404,7 +1410,7 @@ namespace MCPForUnity.Editor.Tools
             var errors = new List<string>();
             foreach (var kvp in jObj)
             {
-                if (kvp.Key == usedKey) continue;
+                if (kvp.Key == "$type") continue;
                 fieldCount++;
                 var childProp = so.FindProperty(basePath + "." + kvp.Key);
                 if (childProp == null) { errors.Add($"Property not found: {kvp.Key}"); continue; }
@@ -1416,8 +1422,10 @@ namespace MCPForUnity.Editor.Tools
             string typeLabel = concreteType?.FullName ?? ManagedRefTypeName(prop);
             if (errors.Count > 0)
             {
-                message = $"Set managed reference '{typeLabel}' ({successCount}/{fieldCount} fields). Errors: {string.Join("; ", errors)}";
-                return successCount > 0;
+                EditorJsonUtility.FromJsonOverwrite(snapshot, target);
+                so.Update();
+                message = $"Managed reference '{typeLabel}' not changed ({errors.Count}/{fieldCount} fields failed): {string.Join("; ", errors)}";
+                return false;
             }
             message = $"Set managed reference to '{typeLabel}'.";
             return true;
@@ -1435,7 +1443,8 @@ namespace MCPForUnity.Editor.Tools
 
         private static bool ManagedRefIsType(SerializedProperty prop, Type type)
         {
-            return string.Equals(ManagedRefTypeName(prop), type.FullName, StringComparison.Ordinal);
+            // Unity separates nested types with '/', Type.FullName with '+'.
+            return string.Equals(ManagedRefTypeName(prop).Replace('/', '+'), type.FullName, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -1456,7 +1465,7 @@ namespace MCPForUnity.Editor.Tools
                 message = "ManagedReference requires an object with a '$type' key.";
                 return false;
             }
-            string typeName = jObj["$type"]?.ToString() ?? jObj["type"]?.ToString();
+            string typeName = jObj["$type"]?.ToString();
             if (string.IsNullOrWhiteSpace(typeName))
             {
                 if (prop == null || string.IsNullOrEmpty(prop.managedReferenceFullTypename))

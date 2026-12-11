@@ -278,6 +278,86 @@ namespace MCPForUnityTests.Editor.Tools
             Assert.AreEqual(1.5f, ((ManageScriptableObjectHealFeature)asset.Features[1]).rate, 1e-4f, "Element 1 field should be patched.");
         }
 
+        private void CreateWithFeature(string assetName, JObject feature)
+        {
+            var create = new JObject
+            {
+                ["action"] = "create",
+                ["typeName"] = typeof(ManageScriptableObjectTestDefinition).FullName,
+                ["folderPath"] = _runRoot,
+                ["assetName"] = assetName,
+                ["overwrite"] = true,
+                ["patches"] = new JArray
+                {
+                    new JObject { ["propertyPath"] = "features.Array.data[0]", ["op"] = "set", ["value"] = feature }
+                }
+            };
+            var createRes = ToJObject(ManageScriptableObject.HandleCommand(create));
+            Assert.IsTrue(createRes.Value<bool>("success"), createRes.ToString());
+            _createdGuid = createRes["data"]?["guid"]?.ToString();
+            _createdAssetPath = createRes["data"]?["path"]?.ToString();
+        }
+
+        private JObject PatchFeature0(JObject value)
+        {
+            var modify = new JObject
+            {
+                ["action"] = "modify",
+                ["target"] = new JObject { ["guid"] = _createdGuid },
+                ["patches"] = new JArray
+                {
+                    new JObject { ["propertyPath"] = "features.Array.data[0]", ["op"] = "set", ["value"] = value }
+                }
+            };
+            return ToJObject(ManageScriptableObject.HandleCommand(modify));
+        }
+
+        [Test]
+        public void Modify_FailedManagedReferenceSwitch_KeepsOldInstance()
+        {
+            CreateWithFeature("SerializeReference_FailedSwitch", new JObject
+            {
+                ["$type"] = typeof(ManageScriptableObjectDamageFeature).FullName,
+                ["amount"] = 7
+            });
+
+            // New type plus a field it does not have: the patch fails and must not replace the instance.
+            var modRes = PatchFeature0(new JObject
+            {
+                ["$type"] = typeof(ManageScriptableObjectHealFeature).FullName,
+                ["noSuchField"] = 1
+            });
+            var results = modRes["data"]?["results"] as JArray;
+            Assert.IsNotNull(results, modRes.ToString());
+            Assert.IsFalse(results![0].Value<bool>("ok"), $"Patch should fail: {results[0]}");
+
+            var asset = AssetDatabase.LoadAssetAtPath<ManageScriptableObjectTestDefinition>(_createdAssetPath);
+            Assert.IsInstanceOf<ManageScriptableObjectDamageFeature>(asset!.Features[0], "Failed patch replaced the instance.");
+            Assert.AreEqual(7, ((ManageScriptableObjectDamageFeature)asset.Features[0]).amount, "Failed patch lost the old data.");
+        }
+
+        [Test]
+        public void Modify_NestedManagedReferenceType_PatchesInPlace()
+        {
+            string nestedType = typeof(ManageScriptableObjectFeatureHost.LevelFeature).FullName;
+            CreateWithFeature("SerializeReference_Nested", new JObject
+            {
+                ["$type"] = nestedType,
+                ["level"] = 1,
+                ["bonus"] = 5
+            });
+
+            // Same nested type again: patch only 'level'; 'bonus' must survive (no re-instantiation).
+            var modRes = PatchFeature0(new JObject { ["$type"] = nestedType, ["level"] = 2 });
+            Assert.IsTrue(modRes.Value<bool>("success"), modRes.ToString());
+
+            var asset = AssetDatabase.LoadAssetAtPath<ManageScriptableObjectTestDefinition>(_createdAssetPath);
+            var feature = asset!.Features[0] as ManageScriptableObjectFeatureHost.LevelFeature;
+            Assert.IsNotNull(feature, "Instance should keep its nested type.");
+            Assert.AreEqual(2, feature!.level);
+            Assert.AreEqual(5, feature.bonus, "Same-type patch re-created the instance and reset 'bonus'.");
+        }
+
         [Test]
         public void DryRun_SerializeReferenceAppend_RequiresType()
         {
