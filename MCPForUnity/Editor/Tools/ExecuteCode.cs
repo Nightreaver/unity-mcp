@@ -290,6 +290,11 @@ namespace MCPForUnity.Editor.Tools
             if (outcome.Image == null)
                 return new ErrorResponse("Compilation failed", new { errors = OffsetErrors(outcome.Errors), compiler = usedCompiler });
 
+            // A concurrent call may have compiled the same snippet while we awaited: reuse its
+            // assembly instead of loading a duplicate that can never be unloaded.
+            if (_compiledCache.TryGetValue(cacheKey, out cached))
+                return InvokeCompiled(cached.Assembly, cached.Compiler);
+
             // Loaded here, on the calling (main) thread: AppDomain.AssemblyLoad handlers in the
             // project (e.g. inspector/serialization assembly trackers) must not run on the pool.
             Assembly compiled = Assembly.Load(outcome.Image);

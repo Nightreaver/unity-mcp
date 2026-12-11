@@ -396,7 +396,12 @@ namespace MCPForUnity.Editor.Services.Transport
                         }
                         McpLogRecord.Log(capturedType, capturedParams, capturedLogType,
                             logStatus, sw?.ElapsedMilliseconds ?? 0, logError);
-                        EditorApplication.delayCall += () => RemovePending(id, pending);
+                        // This continuation runs on the pool: subscribing to delayCall from here
+                        // races the main thread clearing it and can drop the cleanup.
+                        if (_mainThreadContext != null)
+                            _mainThreadContext.Post(_ => RemovePending(id, pending), null);
+                        else
+                            EditorApplication.delayCall += () => RemovePending(id, pending);
                     }, TaskScheduler.Default);
                     return;
                 }
